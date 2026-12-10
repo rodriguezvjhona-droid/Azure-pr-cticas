@@ -31,15 +31,15 @@ Ruta de aprendizaje práctica desde cero para backend con Node.js/NestJS o Pytho
 
 Los créditos y ofertas gratuitas no garantizan que todos los recursos sean gratis. Revisa precios, cuotas, región, almacenamiento, IPs públicas y cargos de red. Al final de cada práctica elimina el grupo completo si ya no necesitas conservar sus recursos:
 
-```bash
+~~~bash
 az group delete --name rg-azure-lab --yes --no-wait
-```
+~~~
 
 Comprueba después con `az group exists --name rg-azure-lab`. No borres un grupo que contenga recursos ajenos al laboratorio.
 
 ## Estructura
 
-```text
+~~~text
 azure-learning/
 ├── README.md
 ├── .gitignore
@@ -52,8 +52,12 @@ azure-learning/
     ├── 03-computo-contenedores/README.md
     ├── 04-bases-datos-storage/README.md
     └── 05-proyecto-final/README.md
-```
+~~~
 
 ## Progresión sugerida
 
 No avances al proyecto final hasta poder explicar qué recurso crea cada comando, en qué suscripción/región queda, cómo se autentica la aplicación y cómo se destruye el entorno. Repite prácticas en un grupo temporal para evitar acumulación de costos.
+
+## Ruta práctica de APIs
+
+También puedes seguir las ramas de ejercicios en orden: [consumir una API](https://github.com/rodriguezvjhona-droid/Azure-pr-cticas/tree/azure/01-consumir-api), [crear una API en Azure Functions](https://github.com/rodriguezvjhona-droid/Azure-pr-cticas/tree/azure/02-crear-api), [PostgreSQL y consultas](https://github.com/rodriguezvjhona-droid/Azure-pr-cticas/tree/azure/03-postgresql-consultas) y [proyecto integrador](https://github.com/rodriguezvjhona-droid/Azure-pr-cticas/tree/azure/04-proyecto-api-postgres). Cada rama hereda las anteriores.
