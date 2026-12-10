@@ -1,59 +1,102 @@
-# Azure práctico para backend
+# Azure paso a paso 01 · Consumir una API
 
-Ruta de aprendizaje práctica desde cero para backend con Node.js/NestJS o Python, Docker y PostgreSQL. Cada módulo contiene conceptos, objetivos, una práctica incremental y una sección de control de costos. Completa los módulos en orden; usa nombres únicos y etiquetas para identificar los recursos.
+**Meta:** entender una API HTTP y llamar un endpoint desde tu computador antes de desplegar en Azure. En las ramas siguientes construiremos una API propia y la conectaremos a PostgreSQL.
 
-## Ruta paso a paso
+## 1. Conceptos mínimos
 
-| Etapa | Resultado |
-|---|---|
-| 01 · Fundamentos y CLI | Cuenta/suscripción identificada, grupo de recursos y manejo básico de `az`. |
-| 02 · Redes y seguridad | VNet, subredes, NSG y secretos en Key Vault con acceso mínimo. |
-| 03 · Cómputo y contenedores | VM Linux de laboratorio, App Service y contenedor en ACR + Container Apps. |
-| 04 · Datos y almacenamiento | PostgreSQL Flexible Server y Blob Storage con acceso seguro. |
-| 05 · Proyecto final | API REST en NestJS o Python, Docker, PostgreSQL Azure y CI/CD de GitHub Actions. |
+- Una API expone recursos mediante URLs y recibe solicitudes HTTP.
+- Un método expresa la operación: `GET` lee, `POST` crea, `PATCH` modifica parcialmente y `DELETE` elimina.
+- La respuesta incluye un código de estado, encabezados y, a menudo, un cuerpo JSON.
+- Query params filtran o paginan (`?limit=5`); path params identifican un recurso (`/posts/3`).
+- Una clave de API identifica una aplicación, pero no sustituye autorización ni debe publicarse en Git.
 
-## Antes de empezar
+## 2. Prueba primero con curl
 
-- Crea una cuenta de [Azure Free](https://azure.microsoft.com/free/) o verifica la elegibilidad de [Azure for Students](https://azure.microsoft.com/free/students/). Beneficios, límites y disponibilidad cambian; confirma las condiciones vigentes en el portal.
-- Instala Azure CLI, Git, Docker y el runtime elegido. Inicia sesión con `az login` y selecciona explícitamente la suscripción de laboratorio.
-- Define una región disponible, un prefijo de recursos y una etiqueta, por ejemplo `owner=aprendizaje`. Usa recursos pequeños y revisa precios antes de crear servicios.
-- Nunca subas claves, contraseñas, tokens, archivos `.env` reales ni credenciales de service principal. Para GitHub Actions usa federación de identidad (OIDC) cuando esté configurada.
-
-## Flujo recomendado
-
-1. Lee teoría y objetivos del módulo.
-2. Ejecuta cada comando de forma consciente; sustituye los valores entre `<...>`.
-3. Guarda comandos/notas sin secretos en el módulo correspondiente.
-4. Comprueba el resultado en Azure Portal y con CLI.
-5. Completa el control de costos: elimina recursos al terminar y confirma que no quede nada facturable.
-
-## Regla de costos
-
-Los créditos y ofertas gratuitas no garantizan que todos los recursos sean gratis. Revisa precios, cuotas, región, almacenamiento, IPs públicas y cargos de red. Al final de cada práctica elimina el grupo completo si ya no necesitas conservar sus recursos:
+Usaremos una API pública de demostración; no envíes datos personales.
 
 ```bash
+curl -i https://jsonplaceholder.typicode.com/posts/1
+curl -i 'https://jsonplaceholder.typicode.com/posts?userId=1'
+```
+
+Observa `200`, `Content-Type` y el JSON. Prueba una URL inexistente y compara el código. Para enviar JSON:
+
+```bash
+curl -i -X POST https://jsonplaceholder.typicode.com/posts \
+  -H 'Content-Type: application/json' \
+  -d '{"title":"practica","body":"hola API","userId":1}'
+```
+
+El servicio de demostración puede simular escrituras; no asumas que persiste los datos.
+
+## 3. Llama la API desde Node.js
+
+Requiere Node.js moderno con `fetch` integrado.
+
+```js
+const url = new URL("https://jsonplaceholder.typicode.com/posts");
+url.searchParams.set("userId", "1");
+
+const response = await fetch(url, {
+  headers: { accept: "application/json" },
+});
+
+if (!response.ok) {
+  throw new Error(`API respondió ${response.status}`);
+}
+
+const posts = await response.json();
+console.log(posts.slice(0, 3));
+```
+
+Guárdalo como `api-demo.mjs` y ejecuta `node api-demo.mjs`. Añade un `AbortSignal.timeout(5000)` para poner un límite a la espera y captura errores de red.
+
+## 4. Alternativa en Python
+
+```python
+import requests
+
+response = requests.get(
+    "https://jsonplaceholder.typicode.com/posts",
+    params={"userId": 1},
+    timeout=5,
+)
+response.raise_for_status()
+posts = response.json()
+print(posts[:3])
+```
+
+Instala el cliente si hace falta con `python -m pip install requests`. No omitas timeout ni la comprobación de estado.
+
+## 5. Ejercicio guiado
+
+1. Obtén la lista de posts del usuario 2.
+2. Imprime solo `id`, `title` y `userId`.
+3. Si la respuesta no es 2xx, muestra el estado sin imprimir tokens ni encabezados secretos.
+4. Crea una función que reciba una URL base y un `userId`; valida que el ID sea positivo.
+5. Prueba timeout, DNS inválido y una respuesta 404.
+6. Escribe un README con método, URL, parámetros, estado esperado y ejemplo de respuesta.
+
+### Reto
+
+Consume otra API pública que documente su autenticación. Guarda la clave solo en una variable de entorno local (por ejemplo `API_TOKEN`), crea `.env.example` sin valor real y confirma que `.env` está excluido por `.gitignore`.
+
+## Qué aprendiste
+
+Puedes describir el viaje request → servidor → response, construir URLs con parámetros, leer JSON y distinguir error HTTP de error de conexión. En la rama 02, tu backend será quien reciba las solicitudes.
+
+## Control de costos
+
+Este módulo consume una API pública y ejecuta código local: no crea recursos Azure. Para evitar cargos accidentales, confirma la suscripción antes de seguir y usa el grupo de laboratorio en los módulos que sí despliegan:
+
+```bash
+az account show --output table
 az group delete --name rg-azure-lab --yes --no-wait
-```
+``
 
-Comprueba después con `az group exists --name rg-azure-lab`. No borres un grupo que contenga recursos ajenos al laboratorio.
+Elimina solo el grupo de laboratorio que hayas creado; no ejecutes el borrado si contiene recursos ajenos.
 
-## Estructura
+## Referencias
 
-```text
-azure-learning/
-├── README.md
-├── .gitignore
-├── scripts/
-│   ├── crear_estructura.sh
-│   └── Crear-Estructura.ps1
-└── modulos/
-    ├── 01-fundamentos-cli/README.md
-    ├── 02-redes-seguridad/README.md
-    ├── 03-computo-contenedores/README.md
-    ├── 04-bases-datos-storage/README.md
-    └── 05-proyecto-final/README.md
-```
-
-## Progresión sugerida
-
-No avances al proyecto final hasta poder explicar qué recurso crea cada comando, en qué suscripción/región queda, cómo se autentica la aplicación y cómo se destruye el entorno. Repite prácticas en un grupo temporal para evitar acumulación de costos.
+- [Azure REST API guidelines](https://learn.microsoft.com/azure/architecture/best-practices/api-design)
+- [Azure Functions Node.js developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-node)
