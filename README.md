@@ -1,59 +1,111 @@
-# Azure práctico para backend
+# Azure paso a paso 02 · Crear tu propia API
 
-Ruta de aprendizaje práctica desde cero para backend con Node.js/NestJS o Python, Docker y PostgreSQL. Cada módulo contiene conceptos, objetivos, una práctica incremental y una sección de control de costos. Completa los módulos en orden; usa nombres únicos y etiquetas para identificar los recursos.
+**Meta:** recibir solicitudes HTTP en un endpoint tuyo, devolver JSON y probar métodos/estados localmente. Esta práctica usa Azure Functions con el modelo Node.js v4; luego podrás aplicar los mismos conceptos a NestJS en Container Apps.
 
-## Ruta paso a paso
+## 1. Cómo se procesa una solicitud
 
-| Etapa | Resultado |
-|---|---|
-| 01 · Fundamentos y CLI | Cuenta/suscripción identificada, grupo de recursos y manejo básico de `az`. |
-| 02 · Redes y seguridad | VNet, subredes, NSG y secretos en Key Vault con acceso mínimo. |
-| 03 · Cómputo y contenedores | VM Linux de laboratorio, App Service y contenedor en ACR + Container Apps. |
-| 04 · Datos y almacenamiento | PostgreSQL Flexible Server y Blob Storage con acceso seguro. |
-| 05 · Proyecto final | API REST en NestJS o Python, Docker, PostgreSQL Azure y CI/CD de GitHub Actions. |
+Cliente → URL y método → ruta/handler → validación → lógica → respuesta HTTP.
 
-## Antes de empezar
+Diseña primero estos contratos:
 
-- Crea una cuenta de [Azure Free](https://azure.microsoft.com/free/) o verifica la elegibilidad de [Azure for Students](https://azure.microsoft.com/free/students/). Beneficios, límites y disponibilidad cambian; confirma las condiciones vigentes en el portal.
-- Instala Azure CLI, Git, Docker y el runtime elegido. Inicia sesión con `az login` y selecciona explícitamente la suscripción de laboratorio.
-- Define una región disponible, un prefijo de recursos y una etiqueta, por ejemplo `owner=aprendizaje`. Usa recursos pequeños y revisa precios antes de crear servicios.
-- Nunca subas claves, contraseñas, tokens, archivos `.env` reales ni credenciales de service principal. Para GitHub Actions usa federación de identidad (OIDC) cuando esté configurada.
+| Método y ruta | Uso | Estado típico |
+|---|---|---|
+| GET `/api/health` | Verificar que la API está viva | 200 |
+| GET `/api/greetings/{name}` | Leer por identificador | 200 o 404 |
+| POST `/api/greetings` | Crear a partir de JSON | 201 o 400 |
 
-## Flujo recomendado
+`401` indica que falta autenticación, `403` que el usuario no tiene permiso, `409` un conflicto y `500` un error inesperado. No devuelvas stack traces al cliente.
 
-1. Lee teoría y objetivos del módulo.
-2. Ejecuta cada comando de forma consciente; sustituye los valores entre `<...>`.
-3. Guarda comandos/notas sin secretos en el módulo correspondiente.
-4. Comprueba el resultado en Azure Portal y con CLI.
-5. Completa el control de costos: elimina recursos al terminar y confirma que no quede nada facturable.
+## 2. Prepara el proyecto local
 
-## Regla de costos
+Instala Node.js LTS y Azure Functions Core Tools según la guía oficial. En una terminal:
 
-Los créditos y ofertas gratuitas no garantizan que todos los recursos sean gratis. Revisa precios, cuotas, región, almacenamiento, IPs públicas y cargos de red. Al final de cada práctica elimina el grupo completo si ya no necesitas conservar sus recursos:
+```bash
+func init api-azure --worker-runtime node --model V4
+cd api-azure
+func new --template "HTTP trigger" --name health
+```
+
+Abre el archivo generado. El modelo v4 registra handlers desde código con `@azure/functions`; revisa la versión generada por Core Tools en vez de copiar una plantilla antigua.
+
+## 3. Implementa un endpoint de salud
+
+Ajusta el handler generado para que responda JSON y permita solo GET. La forma esencial en Node.js v4 es:
+
+```js
+const { app } = require("@azure/functions");
+
+app.http("health", {
+  methods: ["GET"],
+  authLevel: "anonymous",
+  handler: async (_request, context) => {
+    context.log("health check");
+    return {
+      status: 200,
+      jsonBody: { status: "ok" },
+      headers: { "content-type": "application/json" },
+    };
+  },
+});
+```
+
+El endpoint de salud no debe revelar variables, versiones secretas ni detalles internos. Para un endpoint real con datos privados, define autenticación adecuada; `anonymous` aquí es solo para el health check local.
+
+## 4. Ejecuta y prueba
+
+```bash
+func start
+curl -i http://localhost:7071/api/health
+```
+
+Espera HTTP 200 y `{"status":"ok"}`. Cambia el método a POST y observa qué responde. Prueba también una ruta inexistente.
+
+## 5. Añade un recurso sencillo
+
+Implementa `GET /api/greetings/{name}` que valide el nombre y responda:
+
+```json
+{"message":"Hola, Ana"}
+```
+
+Después agrega `POST /api/greetings` con JSON `{"name":"Ana"}`. Rechaza cuerpo vacío, tipo incorrecto o nombre mayor de 80 caracteres con 400. No confíes en que el cliente envíe datos válidos.
+
+Prueba:
+
+```bash
+curl -i http://localhost:7071/api/greetings/Ana
+curl -i -X POST http://localhost:7071/api/greetings \
+  -H 'Content-Type: application/json' -d '{"name":"Ana"}'
+curl -i -X POST http://localhost:7071/api/greetings \
+  -H 'Content-Type: application/json' -d '{}'
+```
+
+## 6. Publica en Azure
+
+1. Crea un grupo de recursos exclusivo para la práctica.
+2. Elige un plan/región compatibles y revisa precios/quotas antes de desplegar.
+3. Crea la Function App y su cuenta de almacenamiento requerida siguiendo el quickstart oficial para tu sistema operativo y versión de Node.
+4. Despliega con Core Tools y prueba el hostname HTTPS publicado.
+5. Configura Application Insights o logs para observar solicitudes, sin registrar secretos ni cuerpos sensibles.
+6. Si la API deja de ser solo demostrativa, agrega autenticación, autorización, límites de solicitud y validación.
+
+## Entregable
+
+Sube el código sin `local.settings.json`, un README con endpoints/métodos/ejemplos, capturas sin tokens y una tabla de pruebas con casos válidos e inválidos. En Azure Functions, `local.settings.json` contiene configuración local y no debe versionarse.
+
+## Control de costos
+
+El plan de hosting, almacenamiento asociado, telemetría y tráfico tienen condiciones y cargos distintos según SKU/región/uso. Revisa el estimador de Azure y elimina el grupo de prueba al acabar:
 
 ```bash
 az group delete --name rg-azure-lab --yes --no-wait
-```
+az group exists --name rg-azure-lab
+``
 
-Comprueba después con `az group exists --name rg-azure-lab`. No borres un grupo que contenga recursos ajenos al laboratorio.
+Borra solo el grupo creado para la práctica. Desplegar esta guía no crea recursos automáticamente.
 
-## Estructura
+## Referencias
 
-```text
-azure-learning/
-├── README.md
-├── .gitignore
-├── scripts/
-│   ├── crear_estructura.sh
-│   └── Crear-Estructura.ps1
-└── modulos/
-    ├── 01-fundamentos-cli/README.md
-    ├── 02-redes-seguridad/README.md
-    ├── 03-computo-contenedores/README.md
-    ├── 04-bases-datos-storage/README.md
-    └── 05-proyecto-final/README.md
-```
-
-## Progresión sugerida
-
-No avances al proyecto final hasta poder explicar qué recurso crea cada comando, en qué suscripción/región queda, cómo se autentica la aplicación y cómo se destruye el entorno. Repite prácticas en un grupo temporal para evitar acumulación de costos.
+- [Desarrollo Azure Functions con Node.js](https://learn.microsoft.com/azure/azure-functions/functions-reference-node)
+- [Quickstart: crear una función HTTP con Node.js](https://learn.microsoft.com/azure/azure-functions/create-first-function-cli-node)
+- [Configuración de aplicaciones de Azure Functions](https://learn.microsoft.com/azure/azure-functions/functions-app-settings)
