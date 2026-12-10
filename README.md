@@ -1,59 +1,124 @@
-# Azure práctico para backend
+# Azure paso a paso 03 · PostgreSQL, conexión y consultas
 
-Ruta de aprendizaje práctica desde cero para backend con Node.js/NestJS o Python, Docker y PostgreSQL. Cada módulo contiene conceptos, objetivos, una práctica incremental y una sección de control de costos. Completa los módulos en orden; usa nombres únicos y etiquetas para identificar los recursos.
+**Meta:** conectar una API Node.js a Azure Database for PostgreSQL Flexible Server y practicar SQL de lectura y escritura segura.
 
-## Ruta paso a paso
+## 1. Aprende SQL localmente primero
 
-| Etapa | Resultado |
-|---|---|
-| 01 · Fundamentos y CLI | Cuenta/suscripción identificada, grupo de recursos y manejo básico de `az`. |
-| 02 · Redes y seguridad | VNet, subredes, NSG y secretos en Key Vault con acceso mínimo. |
-| 03 · Cómputo y contenedores | VM Linux de laboratorio, App Service y contenedor en ACR + Container Apps. |
-| 04 · Datos y almacenamiento | PostgreSQL Flexible Server y Blob Storage con acceso seguro. |
-| 05 · Proyecto final | API REST en NestJS o Python, Docker, PostgreSQL Azure y CI/CD de GitHub Actions. |
+En una base local, ejecuta:
 
-## Antes de empezar
+~~~sql
+CREATE TABLE tasks (
+  id BIGSERIAL PRIMARY KEY,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 160),
+  completed BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+INSERT INTO tasks (title) VALUES ('Estudiar SELECT'), ('Conectar API');
+SELECT id, title, completed FROM tasks ORDER BY id;
+SELECT id, title FROM tasks WHERE completed = false ORDER BY created_at DESC LIMIT 10;
+UPDATE tasks SET completed = true WHERE id = 1;
+DELETE FROM tasks WHERE id = 2;
+~~~
 
-- Crea una cuenta de [Azure Free](https://azure.microsoft.com/free/) o verifica la elegibilidad de [Azure for Students](https://azure.microsoft.com/free/students/). Beneficios, límites y disponibilidad cambian; confirma las condiciones vigentes en el portal.
-- Instala Azure CLI, Git, Docker y el runtime elegido. Inicia sesión con `az login` y selecciona explícitamente la suscripción de laboratorio.
-- Define una región disponible, un prefijo de recursos y una etiqueta, por ejemplo `owner=aprendizaje`. Usa recursos pequeños y revisa precios antes de crear servicios.
-- Nunca subas claves, contraseñas, tokens, archivos `.env` reales ni credenciales de service principal. Para GitHub Actions usa federación de identidad (OIDC) cuando esté configurada.
+Identifica tabla, fila, columna, clave primaria, filtro, orden y límite. Practica también COUNT, JOIN, transacciones e índices.
 
-## Flujo recomendado
+## 2. Crea PostgreSQL de laboratorio en Azure
 
-1. Lee teoría y objetivos del módulo.
-2. Ejecuta cada comando de forma consciente; sustituye los valores entre `<...>`.
-3. Guarda comandos/notas sin secretos en el módulo correspondiente.
-4. Comprueba el resultado en Azure Portal y con CLI.
-5. Completa el control de costos: elimina recursos al terminar y confirma que no quede nada facturable.
+Confirma suscripción y región; el nombre es globalmente único. Crear PostgreSQL puede generar cargos:
 
-## Regla de costos
+~~~bash
+az account show --output table
+az group create --name rg-azure-lab --location <REGION>
+az postgres flexible-server create \
+  --resource-group rg-azure-lab \
+  --name <NOMBRE_GLOBAL_UNICO> \
+  --location <REGION> \
+  --admin-user <ADMIN> \
+  --admin-password '<CONTRASENA_SEGURA>' \
+  --public-access <TU_IP_PUBLICA>
+~~~
 
-Los créditos y ofertas gratuitas no garantizan que todos los recursos sean gratis. Revisa precios, cuotas, región, almacenamiento, IPs públicas y cargos de red. Al final de cada práctica elimina el grupo completo si ya no necesitas conservar sus recursos:
+Introduce la contraseña de forma segura; no la dejes en el historial del shell. Permite solo la IP necesaria para la práctica y quita esa regla al terminar. Para cargas desplegadas, usa una arquitectura de red privada apropiada y una identidad/usuario de aplicación con permisos limitados. No habilites acceso desde todas las IPs.
 
-```bash
+Crea la base y conéctate con `psql` o Azure CLI según el quickstart oficial. El servidor requiere conexiones TLS; el cliente debe validar el certificado, no desactives TLS para resolver errores.
+
+## 3. Conecta Node.js
+
+~~~bash
+npm install pg
+~~~
+
+Configura localmente `DATABASE_URL` y la ruta al certificado raíz aprobado por la guía vigente en variables de entorno. Mantén `.env` fuera de Git y sube solo `.env.example` sin valores reales.
+
+~~~js
+import fs from "node:fs";
+import pg from "pg";
+
+const pool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: {
+    rejectUnauthorized: true,
+    ca: fs.readFileSync(process.env.PGSSLROOTCERT, "utf8"),
+  },
+  max: 5,
+  connectionTimeoutMillis: 5000,
+});
+
+const result = await pool.query(
+  "SELECT id, title, completed FROM tasks WHERE completed = $1 ORDER BY id LIMIT $2",
+  [false, 10],
+);
+console.log(result.rows);
+await pool.end();
+~~~
+
+Adapta TLS y certificados a la versión actual del driver y la documentación Azure. No uses `rejectUnauthorized: false`. En una API de larga ejecución reutiliza un pool y ciérralo al apagar el proceso; no crees uno por solicitud.
+
+## 4. API CRUD y consultas
+
+| Endpoint | Consulta | Respuesta esperada |
+|---|---|---|
+| GET `/api/tasks?completed=false` | SELECT filtrado | 200 + lista |
+| GET `/api/tasks/:id` | SELECT por id | 200 o 404 |
+| POST `/api/tasks` | INSERT ... RETURNING | 201 |
+| PATCH `/api/tasks/:id` | UPDATE ... RETURNING | 200 o 404 |
+| DELETE `/api/tasks/:id` | DELETE ... RETURNING | 204 o 404 |
+
+Usa siempre parámetros del driver: `pool.query("SELECT * FROM tasks WHERE id = $1", [id])`. Nunca pegues valores del usuario dentro del SQL; parametrizar evita inyección SQL. Valida tipos, límites y formato de IDs antes de consultar.
+
+~~~js
+const { rows } = await pool.query(
+  "INSERT INTO tasks (title) VALUES ($1) RETURNING id, title, completed, created_at",
+  [title],
+);
+~~~
+
+Practica consultas de páginas con LIMIT/OFFSET, conteos con COUNT, relaciones con JOIN, cambios agrupados en una transacción e índices con EXPLAIN. Usa migraciones repetibles para cambios de esquema.
+
+## 5. Errores que debes diagnosticar
+
+- Timeout: revisa firewall/red, DNS y estado del servidor.
+- Error TLS: verifica CA, hostname y opciones del driver.
+- Fallo de contraseña: revisa credenciales y codificación de caracteres especiales.
+- Demasiadas conexiones: reutiliza pool y limita instancias.
+- Lentitud: estudia EXPLAIN, filtros, índices y volumen de filas.
+
+## Entregable
+
+API CRUD probada, migración SQL, tests 200/201/400/404, `.env.example` sin secretos y README que explique TLS y conexión. No incluyas contraseñas, `.env` ni dumps con datos personales.
+
+## Control de costos
+
+PostgreSQL puede cobrar cómputo, almacenamiento, backups y disponibilidad según SKU, región y duración. Revisa precios antes de desplegar. Detener el servidor puede dejar almacenamiento facturable; elimina el grupo dedicado cuando termines:
+
+~~~bash
 az group delete --name rg-azure-lab --yes --no-wait
-```
+az group exists --name rg-azure-lab
+~~~
 
-Comprueba después con `az group exists --name rg-azure-lab`. No borres un grupo que contenga recursos ajenos al laboratorio.
+## Referencias oficiales
 
-## Estructura
-
-```text
-azure-learning/
-├── README.md
-├── .gitignore
-├── scripts/
-│   ├── crear_estructura.sh
-│   └── Crear-Estructura.ps1
-└── modulos/
-    ├── 01-fundamentos-cli/README.md
-    ├── 02-redes-seguridad/README.md
-    ├── 03-computo-contenedores/README.md
-    ├── 04-bases-datos-storage/README.md
-    └── 05-proyecto-final/README.md
-```
-
-## Progresión sugerida
-
-No avances al proyecto final hasta poder explicar qué recurso crea cada comando, en qué suscripción/región queda, cómo se autentica la aplicación y cómo se destruye el entorno. Repite prácticas en un grupo temporal para evitar acumulación de costos.
+- [Crear PostgreSQL Flexible Server](https://learn.microsoft.com/azure/postgresql/configure-maintain/quickstart-create-server)
+- [Conectar y consultar PostgreSQL](https://learn.microsoft.com/azure/postgresql/connectivity/how-to-connect-query-guide)
+- [Conexión TLS segura](https://learn.microsoft.com/azure/postgresql/security/security-tls-how-to-connect)
+- [Librerías cliente, incluido Node.js](https://learn.microsoft.com/azure/postgresql/flexible-server/concepts-connection-libraries)
