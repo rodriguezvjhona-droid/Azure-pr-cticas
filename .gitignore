@@ -1,0 +1,36 @@
+# Secretos y configuración local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+secrets/
+.azure/
+.azureconfig
+azureProfile.json
+
+# Node.js
+node_modules/
+dist/
+coverage/
+npm-debug.log*
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+
+# Docker/local state
+.docker/
+*.log
+
+# IDE y sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
